@@ -82,6 +82,7 @@ const ID_VOICE_DIR: usize = 125;
 const ID_OUTFIT: usize = 130;
 const ID_LISTEN: usize = 140;
 const ID_LISTEN_NOW: usize = 145;
+const ID_LISTEN_LOG: usize = 146;
 const SLEEP_AFTER: Duration = Duration::from_secs(120);
 
 static TASKBAR_MSG: AtomicU32 = AtomicU32::new(0);
@@ -2447,6 +2448,7 @@ fn show_menu() {
                 }
                 let _ = AppendMenuW(ears, MF_SEPARATOR, 0, None);
                 let _ = AppendMenuW(ears, MF_STRING | if hear == config::Listen::Off { MF_GRAYED } else { MF_ENABLED }, ID_LISTEN_NOW, w!("Dengarkan sekarang"));
+                let _ = AppendMenuW(ears, MF_STRING, ID_LISTEN_LOG, w!("Buka catatan pendengaran (dengar.log)"));
                 let _ = AppendMenuW(sub, MF_POPUP, ears.0 as usize, w!("Perintah suara"));
             }
             let _ = AppendMenuW(sub, MF_SEPARATOR, 0, None);
@@ -2528,6 +2530,9 @@ fn show_menu() {
             id if (ID_LISTEN..ID_LISTEN + LISTEN_MENU.len()).contains(&id) => {
                 let mode = LISTEN_MENU[id - ID_LISTEN].0;
                 with_app(|a| a.listen_menu(mode));
+            }
+            ID_LISTEN_LOG => {
+                with_app(|a| a.open_listen_log());
             }
             ID_LISTEN_NOW => {
                 with_app(|a| a.listen_now());

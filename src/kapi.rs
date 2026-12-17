@@ -1169,12 +1169,17 @@ impl App {
                         listen::arm(10);
                     }
                 }
-                Heard::Nothing => {
+                Heard::Writing => {
                     if self.k.say.as_ref().is_some_and(|s| s.text.starts_with("Aku dengar") || s.text.starts_with("Ya?")) {
-                        let mut say = Say::plain("Aku tidak menangkap apa-apa. Coba lagi ya.".into(), Face::Confused, 5.0);
+                        let mut say = Say::plain("Sebentar, aku tulis dulu yang kamu bilang…".into(), Face::Content, 30.0);
                         say.essential = true;
                         self.kapi_say_now_quiet(say);
                     }
+                }
+                Heard::Nothing(why) => {
+                    let mut say = Say::plain(format!("Aku tidak menangkap perintahnya. {why} Coba lagi ya."), Face::Confused, 9.0);
+                    say.essential = true;
+                    self.kapi_say_now_quiet(say);
                 }
                 Heard::Problem(e) => {
                     self.notice(e, Face::Confused, 14.0, None);
@@ -1190,6 +1195,15 @@ impl App {
         self.k.mute_next = true;
         self.show_say(say);
         self.k.mute_next = false;
+    }
+
+    /// Opens dengar.log (what the ears did) in Notepad, for checking or sending when voice commands fail.
+    pub(crate) fn open_listen_log(&mut self) {
+        let path = listen::log_path();
+        if !path.exists() {
+            listen::log("catatan dibuka sebelum ada isinya");
+        }
+        open_in_notepad(&path);
     }
 
     pub(crate) fn set_listen(&mut self, mode: config::Listen) {

@@ -957,15 +957,70 @@ const WAKE_LEAD: &[&str] = &["hai", "hi", "hei", "hey", "halo", "hallo", "helo",
 /// When a spoken line starts with "hai Kapi" (or just "Kapi"), returns what comes after the name.
 /// The line should already be normalised.
 pub fn split_wake(line: &str) -> Option<String> {
-    let toks: Vec<&str> = line.split_whitespace().collect();
+    let toks: Vec<String> = line
+        .split_whitespace()
+        .map(|t| t.chars().filter(|c| c.is_alphanumeric()).collect::<String>())
+        .filter(|t| !t.is_empty())
+        .collect();
+    // "haikapi" written as one word
+    if let Some(first) = toks.first() {
+        for lead in ["hai", "hi", "hei", "hey", "halo"] {
+            if let Some(name) = first.strip_prefix(lead) {
+                if !name.is_empty() && (WAKE_NAMES.contains(&name) || sounds_like_kapi(name)) {
+                    return Some(toks[1..].join(" "));
+                }
+            }
+        }
+    }
     let mut i = 0;
-    while i < toks.len() && i < 3 && WAKE_LEAD.contains(&toks[i]) {
+    while i < toks.len() && i < 3 && WAKE_LEAD.contains(&toks[i].as_str()) {
         i += 1;
     }
-    if i < toks.len() && WAKE_NAMES.contains(&toks[i]) {
+    if i >= toks.len() {
+        return None;
+    }
+    let led = i > 0;
+    if WAKE_NAMES.contains(&toks[i].as_str()) || (led && sounds_like_kapi(&toks[i])) {
         return Some(toks[i + 1..].join(" "));
     }
+    // "kak pi", "ka pi": the name heard as two words
+    if led && i + 1 < toks.len() && toks[i].len() <= 3 && sounds_like_kapi(&format!("{}{}", toks[i], toks[i + 1])) {
+        return Some(toks[i + 2..].join(" "));
+    }
     None
+}
+
+/// The ways Whisper tends to write "Kapi" (kafi, gapi, kabi, capie, kak pi...): only trusted after "hai".
+fn sounds_like_kapi(word: &str) -> bool {
+    let w: Vec<char> = word.to_lowercase().chars().collect();
+    if w.len() < 3 || w.len() > 7 {
+        return false;
+    }
+    let mut i = 0;
+    if !matches!(w[i], 'k' | 'c' | 'g' | 'q') {
+        return false;
+    }
+    i += 1;
+    while i < w.len() && matches!(w[i], 'h' | 'k') {
+        i += 1;
+    }
+    if i >= w.len() || !matches!(w[i], 'a' | 'e') {
+        return false;
+    }
+    i += 1;
+    // "kakpi": the k of "kak" before the p
+    if i + 1 < w.len() && w[i] == 'k' && matches!(w[i + 1], 'p' | 'f' | 'b') {
+        i += 1;
+    }
+    let p0 = i;
+    while i < w.len() && matches!(w[i], 'p' | 'f' | 'b' | 'h') {
+        i += 1;
+    }
+    if i == p0 || i - p0 > 3 {
+        return false;
+    }
+    let rest: String = w[i..].iter().collect();
+    matches!(rest.as_str(), "i" | "y" | "ie" | "ih" | "ee" | "e" | "ii" | "iy")
 }
 
 /// Phrases the recogniser tends to invent from noise or silence; never taken as a command.
@@ -1368,6 +1423,18 @@ mod tests {
         assert_eq!(parse_command("cari di google resep nasi goreng", 2026), Cmd::Web("resep nasi goreng".into()));
         assert_eq!(parse_command("berhenti dengar", 2026), Cmd::Listen(false));
         assert_eq!(parse_command("buat catatan beli galon", 2026), Cmd::Note("beli galon".into()));
+    }
+
+    #[test]
+    fn wake_variants() {
+        use super::*;
+        for l in ["hai kapi buatkan reminder", "hai kafi buatkan reminder", "hi capi buatkan reminder", "hai, kapi, buatkan reminder", "haikapi buatkan reminder", "hai kak pi buatkan reminder", "halo gapi buatkan reminder", "hai kappie buatkan reminder", "kapi buatkan reminder", "oke kabi buatkan reminder"] {
+            assert_eq!(split_wake(l).as_deref(), Some("buatkan reminder"), "{l}");
+        }
+        assert_eq!(split_wake("hai kapi").as_deref(), Some(""));
+        for l in ["kopi susu satu", "kafe dekat sini", "hai apa kabar", "capek banget hari ini", "hai kawan"] {
+            assert_eq!(split_wake(l), None, "{l}");
+        }
     }
 
     use super::*;
