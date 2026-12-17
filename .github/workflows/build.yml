@@ -1,0 +1,31 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal
+      - name: Build
+        run: cargo build --release --locked
+      - name: Test
+        run: cargo test --locked
+      - name: Upload exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: dynamic-island
+          path: |
+            target/release/dynamic-island.exe
+            dynamic-island.ini
+            hapus-dynamic-island.bat
+            LICENSE
