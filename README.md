@@ -1,5 +1,7 @@
 # Dynamic Island untuk Windows
 
+https://github.com/user-attachments/assets/6f8212c7-e1ca-4807-bfe5-8c9d7c270826
+
 Pil hitam kecil di tengah atas layar, ditemani **Kapi**, maskot chibi yang jadi asisten kecil. Ringan, ditulis dengan Rust, satu file exe sekitar 1 MB, dan semuanya jalan di laptop sendiri tanpa internet.
 
 ![Gambaran tata letak pulau](maskot/pratinjau-tata-letak.png)
