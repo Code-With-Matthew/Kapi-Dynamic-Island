@@ -595,6 +595,10 @@ impl App {
     fn say_next(&mut self) {
         if self.k.say.is_some() {
             voice::stop();
+            if self.k.queue.is_empty() && self.mode == Mode::Say {
+                // the bubble closes: keep a picture of it to fade out while the small pill comes back
+                self.keep_old();
+            }
         }
         self.k.say = None;
         if let Some(n) = self.k.queue.pop_front() {

@@ -85,6 +85,8 @@ const ID_OUTFIT: usize = 130;
 const ID_LISTEN: usize = 140;
 const ID_LISTEN_NOW: usize = 145;
 const ID_LISTEN_LOG: usize = 146;
+/// How long the old content takes to fade out and the new one to fade in when the island changes, in milliseconds.
+const MORPH_MS: u64 = 240;
 const SLEEP_AFTER: Duration = Duration::from_secs(120);
 
 static TASKBAR_MSG: AtomicU32 = AtomicU32::new(0);
@@ -206,7 +208,13 @@ struct App {
     vel_w: f32,
     vel_h: f32,
     /// when the content appeared after a morph; it fades in from there
-    shown_at: Option<Instant>,
+    /// when the island last changed what it shows; the old content fades out and the new fades in from then
+    morph_at: Option<Instant>,
+    /// a picture of the old content, taken just before the change, with where it was drawn (x, y, w, h)
+    old_surf: Option<gfx::Surface>,
+    old_geom: (f32, f32, f32, f32),
+    /// a picture taken early on purpose (before Kapi's bubble is emptied), for the mode it was taken in
+    old_fresh: Option<(Mode, Instant)>,
     /// soft colour taken from the album art, washed over the top of the panel
     art_tint: Option<u32>,
     frame: Option<frame::FrameClock>,
@@ -612,7 +620,13 @@ impl App {
         busy |= ease(&mut self.ring_a, ring_t, 0.06, dt);
         let skin_t = if self.look == Look::Strip { 1.0 } else { 0.0 };
         busy |= ease(&mut self.skin, skin_t, 0.10, dt);
-        if self.shown_at.is_some_and(|t| now.duration_since(t) < Duration::from_millis(180)) {
+        if self.morph_at.is_some_and(|t| now.duration_since(t) < Duration::from_millis(MORPH_MS + 20)) {
+            busy = true;
+        }
+        if !self.animating && self.d.dock_due && self.mode == Mode::Dash {
+            // the opening move is over: read the row of apps again now, when a short wait cannot show
+            self.d.dock_due = false;
+            self.refresh_dock();
             busy = true;
         }
         self.mascot_sync();
@@ -812,6 +826,12 @@ impl App {
     }
 
     fn layout(&mut self) {
+        self.layout_with(true);
+    }
+
+    /// `jump`: move the window to its new place at once. After a drop it is not moved here: the window would
+    /// show the old picture at the new place for a frame and then glide from the old place (a blink).
+    fn layout_with(&mut self, jump: bool) {
         unsafe {
             // the island lives on the screen it was dragged to, or on the main screen
             let mon = match self.custom_pos {
@@ -899,20 +919,25 @@ impl App {
             self.pos_x = self.win_x as f32;
             self.pos_y = self.win_y as f32;
             self.fonts = Some(gfx::Fonts::new(&c.font, c.font_size * self.scale));
-            self.surface = gfx::Surface::new(self.win_w, self.win_h);
-            self.cache_surf = None;
-            self.cache_key = None;
+            // a new, empty surface only when the size changed; the old one is simply drawn over
+            if self.surface.as_ref().map(|s| (s.w, s.h)) != Some((self.win_w, self.win_h)) {
+                self.surface = gfx::Surface::new(self.win_w, self.win_h);
+                self.cache_surf = None;
+                self.cache_key = None;
+            }
             self.prev_bounds = None;
             self.last_dst = (i32::MIN, i32::MIN);
-            let _ = SetWindowPos(
-                self.hwnd,
-                HWND_TOPMOST,
-                self.win_x,
-                self.win_y,
-                self.win_w,
-                self.win_h,
-                SWP_NOACTIVATE,
-            );
+            if jump {
+                let _ = SetWindowPos(
+                    self.hwnd,
+                    HWND_TOPMOST,
+                    self.win_x,
+                    self.win_y,
+                    self.win_w,
+                    self.win_h,
+                    SWP_NOACTIVATE,
+                );
+            }
         }
     }
 
@@ -932,6 +957,11 @@ impl App {
     }
 
     fn press(&mut self, x: i32, y: i32) {
+        // the island never takes focus, so a press on it does not close the "Tanya Kapi" box by itself;
+        // close it here (except on Kapi, whose click opens and closes the box), so it is never left behind
+        if ask::is_open() && self.hit_at((x - self.win_x) as f32, (y - self.win_y) as f32) != Some(Hit::Mascot) {
+            ask::close();
+        }
         self.press_at = Some((x, y, self.win_x, self.win_y));
         self.dragging = false;
         unsafe {
@@ -951,6 +981,8 @@ impl App {
                 return true;
             }
             self.dragging = true;
+            // the "Tanya Kapi" box hangs under the island; it would stay behind where the island was
+            ask::close();
             // the open control centre moves as it is, the same way the pill does; nothing in it is highlighted meanwhile
             self.d.hover_hit = None;
             // while it moves it is a plain floating pill: close panels, forget the window under it
@@ -1046,7 +1078,7 @@ impl App {
 
     /// Lays the window out for the new place and glides the pill there from where it is now.
     fn settle_after_move(&mut self, old_screen: (f32, f32)) {
-        self.layout();
+        self.layout_with(false);
         self.look = self.wanted_look();
         self.snap();
         let (px, py) = self.pill_origin();
@@ -1142,6 +1174,7 @@ impl App {
         if m == self.mode {
             return;
         }
+        self.snapshot_old();
         self.mode = m;
         if self.faded && m != Mode::Compact {
             self.faded = false;
@@ -1151,6 +1184,55 @@ impl App {
         self.look = self.wanted_look();
         self.start_anim();
         self.mascot_sync();
+    }
+
+    /// Keeps a picture of what the island shows now, at its resting size, to fade out while the new content comes in.
+    fn snapshot_old(&mut self) {
+        if let Some((m, at)) = self.old_fresh.take() {
+            if m == self.mode && at.elapsed() < Duration::from_millis(100) && self.old_surf.is_some() {
+                self.morph_at = Some(Instant::now());
+                self.kick();
+                return;
+            }
+        }
+        if !self.shown || !self.cfg.animation || self.surface.is_none() {
+            self.morph_at = None;
+            self.old_surf = None;
+            return;
+        }
+        let (sw, sh) = match self.surface.as_ref() {
+            Some(s) => (s.w, s.h),
+            None => return,
+        };
+        let (tw, th) = self.target_size();
+        let tpx = self.pill_x(tw);
+        let tpy = self.target_y(th);
+        let mut os = self.old_surf.take().filter(|c| c.w == sw && c.h == sh);
+        if os.is_none() {
+            os = gfx::Surface::new(sw, sh);
+        }
+        let mut ok = false;
+        if let (Some(o), Some(fonts)) = (os.as_ref(), self.fonts.as_ref()) {
+            if let Some(op) = o.painter() {
+                op.clear();
+                let tr = self.radius(th).min(th / 2.0);
+                op.clip_round(tpx, tpy, tw, th, tr);
+                let mut ch = Vec::with_capacity(8);
+                self.draw_content(&op, fonts, &mut ch, tpx, tpy, tw, th);
+                ok = true;
+            }
+        }
+        self.old_surf = if ok { os } else { None };
+        self.old_geom = (tpx, tpy, tw, th);
+        self.morph_at = Some(Instant::now());
+        self.kick();
+    }
+
+    /// Takes the picture of the old content now, while what it shows still exists (used before Kapi's bubble is emptied).
+    pub(crate) fn keep_old(&mut self) {
+        self.snapshot_old();
+        self.morph_at = None;
+        self.old_fresh = Some((self.mode, Instant::now()));
     }
 
     fn check_visibility(&mut self) {
@@ -1555,63 +1637,72 @@ impl App {
         }
         p.clip_round(px, py, w, h, r);
         let mut hits = Vec::with_capacity(8);
-        // while the height is still changing a lot, show only the black shape; the content appears once it settles
-        let (_, th) = self.target_size();
-        let settled = (th - h).abs() <= th * 0.10;
-        let fade_in = match (settled, self.shown_at) {
-            (false, _) => {
-                self.shown_at = None;
-                0.0
-            }
-            (true, None) => {
-                self.shown_at = Some(Instant::now());
-                0.0
-            }
-            (true, Some(t)) => (Instant::now().duration_since(t).as_secs_f32() / 0.14).min(1.0),
+        // when the island changes what it shows, the old content fades out at once and the new content fades in
+        // while the shape is still moving, clipped by it, so the shape is never shown empty
+        let since = self.morph_at.map(|t| Instant::now().duration_since(t).as_secs_f32()).unwrap_or(10.0);
+        let smooth = |x: f32| {
+            let x = x.clamp(0.0, 1.0);
+            x * x * (3.0 - 2.0 * x)
         };
-        if settled {
-            if self.animating || fade_in < 1.0 {
-                // still moving: show the content drawn once at its final size instead of drawing it every frame
-                let (tw, th) = self.target_size();
-                let tpx = self.pill_x(tw);
-                let tpy = self.target_y(th);
-                let key = (self.mode as u8, tw.round() as i32, th.round() as i32, tpx.round() as i32, tpy.round() as i32, ink, paper);
-                let mut cs = self.cache_surf.take().filter(|c| c.w == surf.w && c.h == surf.h);
-                if cs.is_none() {
-                    cs = gfx::Surface::new(surf.w, surf.h);
-                    self.cache_key = None;
-                }
-                if let Some(cache) = cs.as_ref() {
-                    if self.cache_key != Some(key) {
-                        if let Some(cp) = cache.painter() {
-                            cp.clear();
-                            let tr = self.radius(th).min(th / 2.0);
-                            cp.clip_round(tpx, tpy, tw, th, tr);
-                            let mut ch = Vec::with_capacity(8);
-                            self.draw_content(&cp, fonts, &mut ch, tpx, tpy, tw, th);
-                            self.cache_hits = ch;
-                            self.cache_key = Some(key);
-                        }
-                    }
-                    let dx = (px + (w - tw) / 2.0 - tpx).round();
-                    let dy = if self.grow_up && self.look == Look::Float { (py + h - th - tpy).round() } else { (py - tpy).round() };
-                    let sx = tpx.floor() as i32 - 1;
-                    let sy = tpy.floor() as i32 - 1;
-                    let sw = (tw.ceil() as i32 + 3).min(surf.w - sx.max(0));
-                    let sh = (th.ceil() as i32 + 3).min(surf.h - sy.max(0));
-                    p.copy_from(cache, sx.max(0), sy.max(0), sw, sh, sx.max(0) as f32 + dx, sy.max(0) as f32 + dy);
-                    hits.extend(self.cache_hits.iter().map(|&(k, x, y, hw, hh)| (k, x + dx, y + dy, hw, hh)));
-                } else {
-                    self.draw_content(&p, fonts, &mut hits, px, py, w, h);
-                }
-                self.cache_surf = cs;
-            } else {
+        let ms = MORPH_MS as f32 / 1000.0;
+        // the new content comes in first and the old one goes out over it, so together they always cover
+        // the shape; fading both at once left a moment where the island looked empty (a blink)
+        let a_in = smooth(since / (ms * 0.55));
+        let a_out = 1.0 - smooth((since - ms * 0.25) / (ms * 0.75));
+        if a_out <= 0.0 {
+            self.old_surf = None;
+        }
+        if self.animating || self.moving || a_in < 1.0 {
+            // still moving: show the content drawn once at its final size instead of drawing it every frame
+            let (tw, th) = self.target_size();
+            let tpx = self.pill_x(tw);
+            let tpy = self.target_y(th);
+            let key = (self.mode as u8, tw.round() as i32, th.round() as i32, tpx.round() as i32, tpy.round() as i32, ink, paper);
+            let mut cs = self.cache_surf.take().filter(|c| c.w == surf.w && c.h == surf.h);
+            if cs.is_none() {
+                cs = gfx::Surface::new(surf.w, surf.h);
                 self.cache_key = None;
+            }
+            if let Some(cache) = cs.as_ref() {
+                if self.cache_key != Some(key) {
+                    if let Some(cp) = cache.painter() {
+                        cp.clear();
+                        let tr = self.radius(th).min(th / 2.0);
+                        cp.clip_round(tpx, tpy, tw, th, tr);
+                        let mut ch = Vec::with_capacity(8);
+                        self.draw_content(&cp, fonts, &mut ch, tpx, tpy, tw, th);
+                        self.cache_hits = ch;
+                        self.cache_key = Some(key);
+                    }
+                }
+                let dx = (px + (w - tw) / 2.0 - tpx).round();
+                let dy = if self.grow_up && self.look == Look::Float { (py + h - th - tpy).round() } else { (py - tpy).round() };
+                let sx = tpx.floor() as i32 - 1;
+                let sy = tpy.floor() as i32 - 1;
+                let sw = (tw.ceil() as i32 + 3).min(surf.w - sx.max(0));
+                let sh = (th.ceil() as i32 + 3).min(surf.h - sy.max(0));
+                p.copy_from_alpha(cache, sx.max(0), sy.max(0), sw, sh, sx.max(0) as f32 + dx, sy.max(0) as f32 + dy, a_in);
+                if a_in > 0.5 {
+                    hits.extend(self.cache_hits.iter().map(|&(k, x, y, hw, hh)| (k, x + dx, y + dy, hw, hh)));
+                }
+            } else {
                 self.draw_content(&p, fonts, &mut hits, px, py, w, h);
             }
-            if fade_in < 1.0 {
-                // the content eases in over the surface instead of popping in
-                p.fill_round(px, py, w, h, r, gfx::with_alpha(paper, 1.0 - fade_in * fade_in * (3.0 - 2.0 * fade_in)));
+            self.cache_surf = cs;
+        } else {
+            self.cache_key = None;
+            self.draw_content(&p, fonts, &mut hits, px, py, w, h);
+        }
+        if a_out > 0.0 {
+            if let Some(old) = self.old_surf.as_ref() {
+                let (opx, opy, ow, oh) = self.old_geom;
+                let dx = (px + (w - ow) / 2.0 - opx).round();
+                let dy = if self.grow_up && self.look == Look::Float { (py + h - oh - opy).round() } else { (py - opy).round() };
+                let sx = (opx.floor() as i32 - 1).max(0);
+                let sy = (opy.floor() as i32 - 1).max(0);
+                let sw = (ow.ceil() as i32 + 3).min(surf.w - sx);
+                let sh = (oh.ceil() as i32 + 3).min(surf.h - sy);
+                p.copy_from_alpha(old, sx, sy, sw, sh, sx as f32 + dx, sy as f32 + dy, a_out);
             }
         }
         // a small orange dot while the microphone is open, as phones show it
@@ -2929,7 +3020,10 @@ fn main() {
             asleep: false,
             vel_w: 0.0,
             vel_h: 0.0,
-            shown_at: None,
+            morph_at: None,
+            old_surf: None,
+            old_geom: (0.0, 0.0, 0.0, 0.0),
+            old_fresh: None,
             art_tint: None,
             media_art: false,
             player_until: None,

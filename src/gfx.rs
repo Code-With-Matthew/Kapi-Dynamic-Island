@@ -428,12 +428,10 @@ impl Painter {
         GdipClosePathFigure(p);
     }
 
-    /// Faster blending while shapes move; full quality again once they rest.
-    pub fn fast(&self, on: bool) {
-        unsafe {
-            GdipSetCompositingQuality(self.g, if on { CompositingQualityHighSpeed } else { CompositingQualityHighQuality });
-        }
-    }
+    /// Kept for callers; blending stays the same while shapes move.
+    /// Switching to the fast blend made every see-through part (the cards of the control centre, the shadow)
+    /// darker while moving and lighter at rest, which showed as a blink on every drag and drop.
+    pub fn fast(&self, _on: bool) {}
 
     /// Copies a part of another surface 1:1 (no scaling), honouring the current clip.
     pub fn copy_from(&self, src: &Surface, sx: i32, sy: i32, sw: i32, sh: i32, dx: f32, dy: f32) {
@@ -455,6 +453,50 @@ impl Painter {
                 0,
                 null_mut(),
             );
+        }
+    }
+
+    /// Like copy_from, but see-through: alpha 0 draws nothing, 1 the picture as it is.
+    pub fn copy_from_alpha(&self, src: &Surface, sx: i32, sy: i32, sw: i32, sh: i32, dx: f32, dy: f32, alpha: f32) {
+        let a = alpha.clamp(0.0, 1.0);
+        if a <= 0.0 {
+            return;
+        }
+        if a >= 1.0 {
+            self.copy_from(src, sx, sy, sw, sh, dx, dy);
+            return;
+        }
+        unsafe {
+            let mut attr = null_mut();
+            if GdipCreateImageAttributes(&mut attr) != Status(0) || attr.is_null() {
+                self.copy_from(src, sx, sy, sw, sh, dx, dy);
+                return;
+            }
+            let mut m = ColorMatrix { m: [0.0; 25] };
+            m.m[0] = 1.0;
+            m.m[6] = 1.0;
+            m.m[12] = 1.0;
+            m.m[18] = a;
+            m.m[24] = 1.0;
+            GdipSetImageAttributesColorMatrix(attr, ColorAdjustTypeDefault, true, &m, null_mut(), ColorMatrixFlagsDefault);
+            GdipSetInterpolationMode(self.g, InterpolationModeNearestNeighbor);
+            GdipDrawImageRectRect(
+                self.g,
+                src.bitmap as *mut GpImage,
+                dx,
+                dy,
+                sw as f32,
+                sh as f32,
+                sx as f32,
+                sy as f32,
+                sw as f32,
+                sh as f32,
+                UnitPixel,
+                attr,
+                0,
+                null_mut(),
+            );
+            GdipDisposeImageAttributes(attr);
         }
     }
 

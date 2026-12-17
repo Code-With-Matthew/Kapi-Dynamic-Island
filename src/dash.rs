@@ -88,6 +88,8 @@ impl Pomo {
 pub struct DashState {
     pub open: bool,
     by_key: bool,
+    /// the row of apps is read again once the opening move has finished
+    pub(crate) dock_due: bool,
     pub dock: dock::Dock,
     page: usize,
     pub hover_hit: Option<Hit>,
@@ -117,6 +119,7 @@ impl DashState {
         DashState {
             open: false,
             by_key: false,
+            dock_due: false,
             dock: dock::Dock::new(),
             page: 0,
             hover_hit: None,
@@ -389,11 +392,18 @@ impl App {
         if self.mode == Mode::Game || self.d.open || !self.shown {
             return;
         }
+        crate::ask::close();
         self.d.open = true;
         self.d.by_key = by_key;
         self.d.page = 0;
         self.d.hover_hit = None;
-        self.refresh_dock();
+        // reading the open windows and their icons can take a moment; doing it in the middle of the opening
+        // move made the panel stutter, so the row from last time is shown and read again right after the move
+        if self.d.dock.items.is_empty() || !self.cfg.animation {
+            self.refresh_dock();
+        } else {
+            self.d.dock_due = true;
+        }
         self.d.sampler.want(true);
         self.d.stats = self.d.sampler.get();
         self.player_hover = false;

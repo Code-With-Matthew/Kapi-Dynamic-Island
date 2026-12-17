@@ -67,12 +67,21 @@ pub fn say(text: &str, file: Option<PathBuf>, set: &Settings) {
 }
 
 /// Stops Kapi mid-sentence.
+/// Stopping the sound device can take a moment on some laptops, so it happens on a helper thread and the
+/// island never waits for it (a wait there showed as a pause in the animation).
 pub fn stop() {
-    GEN.fetch_add(1, Ordering::SeqCst);
+    let gen = GEN.fetch_add(1, Ordering::SeqCst) + 1;
     TALK_UNTIL.store(0, Ordering::SeqCst);
-    unsafe {
-        let _ = PlaySoundW(PCWSTR::null(), HMODULE::default(), SND_FLAGS(0));
-    }
+    let _ = std::thread::Builder::new().name("kapi-diam".into()).spawn(move || {
+        // holding BUF keeps this in order with play(); skip it if Kapi was given something new to say meanwhile
+        if let Ok(_buf) = BUF.lock() {
+            if GEN.load(Ordering::SeqCst) == gen {
+                unsafe {
+                    let _ = PlaySoundW(PCWSTR::null(), HMODULE::default(), SND_FLAGS(0));
+                }
+            }
+        }
+    });
 }
 
 /// True while Kapi's voice is playing (used to move her mouth and keep the bubble up).

@@ -19,6 +19,10 @@ Program ini satu file `dynamic-island.exe` (sekitar 1 MB), dibuat dengan Rust da
 - **Pusat kontrol yang terbuka bisa diseret.** Tahan klik kiri di bagian mana saja dari pusat kontrol, lalu geser. Panel ikut kursor dan tetap terbuka. Saat dilepas, panel tetap di tempat itu dan tidak keluar dari layar. Pil kecil nanti muncul di tengah atas panel, atau di tengah bawah panel kalau panel ada di bagian bawah layar, jadi panel membuka lagi di tempat yang sama. Klik biasa tetap jadi klik, karena seretan baru dimulai setelah kursor bergeser sekitar 6 piksel. **Kembalikan ke posisi awal** di menu tetap mengembalikan pulau ke tengah atas.
 - **Klik di luar menutup pusat kontrol.** Klik kiri, kanan, atau tengah di mana saja di luar panel langsung menutupnya, dan klik itu tetap sampai ke tempat yang kamu klik. Klik di Kapi, di menu pulau, atau di kotak Tanya Kapi tidak menutupnya.
 
+Versi 1.2.1 membuat perpindahan tampilan lebih halus. Dulu isi pulau sengaja dikosongkan selama bentuknya berubah, lalu muncul tiba-tiba, sehingga terlihat berkedip. Sekarang isi lama memudar keluar dan isi baru memudar masuk sambil bentuknya bergerak. Dua pekerjaan yang bisa membuat gerakan berhenti sesaat juga dipindahkan: menghentikan suara Kapi kini berjalan di latar, dan daftar aplikasi di pusat kontrol dibaca ulang setelah panel selesai membuka.
+
+Versi 1.2.2 memperbaiki dua hal kecil yang terlihat di rekaman. Pertama, kotak Tanya Kapi dulu tertinggal di layar saat pulau diklik atau diseret, karena pulau tidak pernah merebut fokus. Sekarang kotak itu tertutup begitu pulau ditekan (kecuali saat Kapi yang diklik, karena klik di Kapi memang membuka dan menutup kotak), saat pulau mulai diseret, dan saat pusat kontrol dibuka. Kedua, pulau berkedip saat diseret, dilepas, atau diklik. Penyebabnya ada tiga: warna bagian yang tembus pandang (kartu di pusat kontrol dan bayangan) berganti antara gelap dan terang selama bergerak, isi lama dan isi baru sempat sama-sama pudar sehingga pulau terlihat kosong sesaat, dan saat dilepas jendelanya sempat melompat ke tempat baru sebelum meluncur. Ketiganya sudah diperbaiki.
+
 ## Yang baru di versi 1.1
 
 ### Gerakan lebih halus
@@ -228,7 +232,7 @@ Kapi tidak memakai AI atau internet. Ia bekerja dengan kalimat dan aturan yang s
 
 **Batas komentar.** Paling banyak 4 komentar per jam dengan jeda minimal 8 menit. Kapi diam saat mode game, video atau game layar penuh, timer fokus sedang jalan, pusat kontrol terbuka, atau pulau disembunyikan. Untuk menyuruh Kapi diam: klik kanan pulau, **Kapi**, lalu hapus centang **Kapi boleh berkomentar**, atau ketik `diam` di kotak Tanya Kapi. Pengingat jadwal dan baterai 10% tetap muncul walau Kapi sedang diam.
 
-**Kotak Tanya Kapi.** Tekan **Alt+K** dari mana saja, klik Kapi di pil kecil atau di pusat kontrol, atau pilih **Tanya Kapi** dari menu. Ketik perintah lalu Enter. Esc menutup kotak, panah atas dan bawah memanggil perintah sebelumnya. Contoh:
+**Kotak Tanya Kapi.** Tekan **Alt+K** dari mana saja, klik Kapi di pil kecil atau di pusat kontrol, atau pilih **Tanya Kapi** dari menu. Ketik perintah lalu Enter. Esc menutup kotak, begitu juga klik di luar kotak, termasuk klik atau seretan di pulau. Panah atas dan bawah memanggil perintah sebelumnya. Contoh:
 
 | Ketik | Hasilnya |
 |---|---|
