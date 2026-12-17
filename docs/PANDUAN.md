@@ -14,6 +14,11 @@ Sejak tahap 2, pil juga bisa dibuka jadi **pusat kontrol** yang menggantikan tas
 
 Program ini satu file `dynamic-island.exe` (sekitar 1 MB), dibuat dengan Rust dan langsung memakai fungsi bawaan Windows. Tidak perlu memasang .NET, Python, atau program lain.
 
+## Yang baru di versi 1.2
+
+- **Pusat kontrol yang terbuka bisa diseret.** Tahan klik kiri di bagian mana saja dari pusat kontrol, lalu geser. Panel ikut kursor dan tetap terbuka. Saat dilepas, panel tetap di tempat itu dan tidak keluar dari layar. Pil kecil nanti muncul di tengah atas panel, atau di tengah bawah panel kalau panel ada di bagian bawah layar, jadi panel membuka lagi di tempat yang sama. Klik biasa tetap jadi klik, karena seretan baru dimulai setelah kursor bergeser sekitar 6 piksel. **Kembalikan ke posisi awal** di menu tetap mengembalikan pulau ke tengah atas.
+- **Klik di luar menutup pusat kontrol.** Klik kiri, kanan, atau tengah di mana saja di luar panel langsung menutupnya, dan klik itu tetap sampai ke tempat yang kamu klik. Klik di Kapi, di menu pulau, atau di kotak Tanya Kapi tidak menutupnya.
+
 ## Yang baru di versi 1.1
 
 ### Gerakan lebih halus
@@ -32,6 +37,8 @@ Tadinya pulau hilang saat tidak ada jendela di depan (hanya desktop). Penyebabny
 
 ### Perintah suara: "hai Kapi"
 
+Versi 1.1.1 memperbaiki tiga hal setelah dicoba di laptop: suara pelan sekarang tetap terdengar saat Kapi menunggu perintah, ucapan yang melewati batas waktu tidak lagi dibuang, dan `main.exe` pengalih di rilis Whisper baru tidak lagi dipakai. Ada juga catatan `dengar.log` untuk mencari masalah.
+
 Kapi bisa mendengar perintah lewat mikrofon. Contoh: "hai Kapi, tolong buatkan saya reminder". Kapi menjawab dengan suara, lalu bertanya jam berapa dan untuk apa kalau belum disebut.
 
 Semua ini gratis dan jalan tanpa internet. Suaramu diubah jadi tulisan oleh **Whisper** (whisper.cpp, lisensi MIT) di laptop sendiri. Rekaman disimpan sebentar di folder sementara, lalu dihapus begitu selesai ditulis.
@@ -41,7 +48,7 @@ Bawaannya mati. Mikrofon tidak dipakai sama sekali sampai kamu menyalakannya.
 #### Cara memasang Whisper
 
 1. Buka https://github.com/ggml-org/whisper.cpp/releases lalu unduh file zip untuk Windows 64-bit dari rilis terbaru (namanya biasanya diawali `whisper-bin-x64`).
-2. Buat folder `whisper` di samping `dynamic-island.exe`, lalu ekstrak isi zip ke folder itu. Kapi mencari `whisper-cli.exe` (atau `main.exe`) sampai dua tingkat folder di dalamnya.
+2. Buat folder `whisper` di samping `dynamic-island.exe`, lalu ekstrak isi zip ke folder itu. Kapi mencari `whisper-cli.exe` sampai dua tingkat folder di dalamnya, jadi folder `whisper\Release` juga bisa. Di rilis baru ada juga `main.exe` berukuran sekitar 27 KB; itu hanya pengalih ke `whisper-cli.exe` dan tidak dipakai.
 3. Buka https://huggingface.co/ggerganov/whisper.cpp/tree/main lalu unduh `ggml-base.bin` (sekitar 142 MB) ke folder `whisper` yang sama.
 4. Klik kanan pulau, buka **Kapi**, lalu **Perintah suara**, dan pilih salah satu:
    - **Dengar setelah tombol (Alt+L)**: mikrofon hanya menyala beberapa detik setelah kamu menekan Alt+L.
@@ -80,6 +87,22 @@ Semua perintah yang bisa diketik di kotak Tanya Kapi juga bisa diucapkan.
 | `tombol_dengar` | misalnya `Alt+L`, atau `tidak` | Tombol untuk langsung bicara |
 | `dengar_saat_game` | ya / tidak | Bawaan `tidak`: Kapi berhenti mendengar di mode game dan layar penuh |
 | `bahasa_dengar` | `id`, `en`, dan lainnya | Bahasa ucapanmu untuk Whisper |
+
+#### Kalau Kapi tidak mendengar
+
+Kapi menulis apa yang terjadi di `dengar.log`, di folder yang sama dengan `dynamic-island.exe`. Buka lewat menu **Kapi**, **Perintah suara**, **Buka catatan pendengaran**. Isinya:
+
+- Nama mikrofon yang terpasang, dan program Whisper serta model yang dipakai.
+- Seberapa keras suaramu terdengar (dalam persen).
+- Perintah yang dikirim ke Whisper, berapa lama Whisper bekerja, dan apa yang ia tulis atau pesan galatnya.
+
+Yang dicek lebih dulu:
+
+1. **Whisper tidak menulis apa pun atau gagal**: pastikan `whisper-cli.exe` ada di folder `whisper` (atau di dalam `whisper\Release`), bersama file `.dll`-nya, dan model `ggml-base.bin` ada di folder yang sama.
+2. **"Mikrofon hampir tidak menangkap suara"**: Windows mungkin memakai mikrofon lain sebagai mikrofon utama. Buka Pengaturan, Sistem, Suara, bagian Input, pilih mikrofon yang benar, lalu naikkan volume inputnya. Bicara sambil melihat garis level di sana; garis itu harus bergerak.
+3. **Kata panggil tidak dikenali**: di mode selalu, `dengar.log` mencatat tiga kata pertama dari setiap ucapan yang tidak dianggap memanggil Kapi, supaya terlihat bagaimana Whisper menulis "hai Kapi". Coba juga mode tombol (Alt+L), yang tidak butuh kata panggil dan lebih peka terhadap suara pelan.
+
+Ucapanmu hanya dicatat utuh di `dengar.log` kalau Kapi sedang dipanggil atau menunggu perintah. Obrolan lain di ruangan tidak dicatat, kecuali tiga kata pertamanya. File ini tetap di laptopmu, dimulai ulang kalau sudah lebih dari 256 KB, dan boleh dihapus kapan saja.
 
 #### Batasannya, terus terang
 
@@ -277,7 +300,7 @@ Pil akan muncul di tengah atas layar, dan ikon pil kecil muncul di system tray (
 
 ## Cara pakai
 
-- **Klik pil kecil**: pusat kontrol terbuka. Ia menutup sendiri sesaat setelah kursor pergi, saat kamu pindah ke aplikasi lain, atau saat Alt+` ditekan lagi. Kalau kamu lebih suka cara lama (pil menampilkan hari, tanggal, dan baterai), ubah `klik_pulau = info`.
+- **Klik pil kecil**: pusat kontrol terbuka. Ia menutup sendiri saat kamu klik di luarnya, sesaat setelah kursor pergi, saat kamu pindah ke aplikasi lain, atau saat Alt+` ditekan lagi. Pusat kontrol yang terbuka juga bisa diseret seperti pil. Kalau kamu lebih suka cara lama (pil menampilkan hari, tanggal, dan baterai), ubah `klik_pulau = info`.
 - **Di pusat kontrol**: klik ikon aplikasi untuk pindah ke sana. Klik ikon aplikasi yang sedang di depan untuk mengecilkannya, sama seperti taskbar. Kalau aplikasi punya beberapa jendela, klik berikutnya pindah ke jendela lainnya. Ikon aplikasi tersemat yang belum terbuka akan membukanya. Tombol Start, cari, status, notifikasi, dan jam membuka bagian Windows yang sama seperti di taskbar. Kotak Sistem membuka Task Manager, kalender membuka kalender Windows.
 - **Saat lagu tampil**: klik tombol bulat untuk putar atau jeda, klik tombol mundur atau maju (dua segitiga kecil) untuk lagu sebelumnya atau berikutnya. Klik tengah (tombol scroll) di mana saja pada pil juga melompat ke lagu berikutnya.
 - **Panel musik**: diamkan kursor sebentar di atas pil lagu, atau klik judul lagunya, dan pil membesar jadi panel. Isinya gambar album di kiri, judul dan penyanyi, batang kecil yang bergerak di kanan atas, batang progres dengan waktu berjalan dan sisa waktu, serta tombol mundur, putar/jeda, dan maju yang besar. Klik batang progres untuk loncat ke bagian lagu itu. Klik gambar album atau judul untuk menutup panel. Panel menutup sendiri sesaat setelah kursor pergi. Panel tidak terbuka sendiri saat lagu berganti, kecuali kamu mengisi `player_seconds`, dan itu pun tidak untuk video di browser.

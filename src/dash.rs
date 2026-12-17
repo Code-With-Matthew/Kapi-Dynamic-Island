@@ -7,6 +7,26 @@ use std::path::Path;
 use super::*;
 use crate::config::Profile;
 use windows::Win32::System::SystemInformation::GetTickCount;
+use windows::Win32::System::Threading::GetCurrentProcessId;
+
+/// The mouse hook that is on while the control centre is open (0 when off).
+static OUTSIDE_HOOK: AtomicIsize = AtomicIsize::new(0);
+
+/// Sees every mouse button press on the screen while the control centre is open, and only passes the place on
+/// to the island; the click itself always goes on to wherever it was meant to go.
+unsafe extern "system" fn outside_mouse(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if code >= 0 && lp.0 != 0 {
+        let m = wp.0 as u32;
+        if m == WM_LBUTTONDOWN || m == WM_RBUTTONDOWN || m == WM_MBUTTONDOWN {
+            let info = &*(lp.0 as *const MSLLHOOKSTRUCT);
+            let raw = ISLAND.load(Ordering::Relaxed);
+            if raw != 0 {
+                let _ = PostMessageW(HWND(raw as *mut _), WM_APP_OUTSIDE, WPARAM(info.pt.x as isize as usize), LPARAM(info.pt.y as isize));
+            }
+        }
+    }
+    CallNextHookEx(HHOOK::default(), code, wp, lp)
+}
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetLastInputInfo, RegisterHotKey, SendInput, UnregisterHotKey, HOT_KEY_MODIFIERS, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
     KEYBD_EVENT_FLAGS, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, LASTINPUTINFO, VIRTUAL_KEY,
@@ -382,6 +402,7 @@ impl App {
         self.d.info_custom = false;
         self.touch();
         self.update_mode();
+        self.outside_hook_sync();
         self.hop();
         if !self.hover {
             // opened from the keyboard: close again if the cursor never comes
@@ -401,6 +422,7 @@ impl App {
             let _ = KillTimer(self.hwnd, TIMER_DASH);
         }
         self.update_mode();
+        self.outside_hook_sync();
     }
 
     pub(crate) fn toggle_dash(&mut self) {
@@ -439,6 +461,52 @@ impl App {
         if self.d.open && self.mode != Mode::Dash {
             self.d.open = false;
         }
+        self.outside_hook_sync();
+    }
+
+    // ---------- a click outside closes it ----------
+
+    /// While the control centre is open, watch mouse clicks anywhere on the screen, so one outside it can close it.
+    /// The island never takes the focus, so it is not told on its own when the user clicks somewhere else.
+    pub(crate) fn outside_hook_sync(&mut self) {
+        let want = self.d.open && self.mode == Mode::Dash && self.shown;
+        let have = OUTSIDE_HOOK.load(Ordering::Relaxed);
+        unsafe {
+            if want && have == 0 {
+                let module = GetModuleHandleW(None).map(|m| HINSTANCE(m.0)).unwrap_or_default();
+                if let Ok(h) = SetWindowsHookExW(WH_MOUSE_LL, Some(outside_mouse), module, 0) {
+                    OUTSIDE_HOOK.store(h.0 as isize, Ordering::Relaxed);
+                }
+            } else if !want && have != 0 {
+                OUTSIDE_HOOK.store(0, Ordering::Relaxed);
+                let _ = UnhookWindowsHookEx(HHOOK(have as *mut _));
+            }
+        }
+    }
+
+    /// A button went down at (x, y) on the screen: close the control centre unless that was on it,
+    /// on one of the island's own windows (Kapi, a menu, the ask box), or in the middle of a drag.
+    pub(crate) fn click_outside(&mut self, x: i32, y: i32) {
+        if !self.d.open || self.mode != Mode::Dash || self.d.menu_open || self.dragging || self.press_at.is_some() {
+            return;
+        }
+        let (px, py) = (self.win_x as f32 + self.pill_x(self.cur_w), self.win_y as f32 + self.cur_y);
+        let (xf, yf) = (x as f32, y as f32);
+        if xf >= px && xf <= px + self.cur_w && yf >= py && yf <= py + self.cur_h {
+            return;
+        }
+        unsafe {
+            let under = WindowFromPoint(POINT { x, y });
+            if !under.is_invalid() {
+                let root = GetAncestor(under, GA_ROOT);
+                let mut pid = 0u32;
+                GetWindowThreadProcessId(if root.is_invalid() { under } else { root }, Some(&mut pid));
+                if pid == GetCurrentProcessId() {
+                    return;
+                }
+            }
+        }
+        self.close_dash();
     }
 
     // ---------- the cursor ----------

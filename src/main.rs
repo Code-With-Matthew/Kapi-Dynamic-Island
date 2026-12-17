@@ -50,6 +50,8 @@ const WM_APP_FRAME: u32 = WM_APP + 3;
 const WM_APP_BAR: u32 = WM_APP + 4;
 /// the microphone heard something
 const WM_APP_HEARD: u32 = WM_APP + 5;
+/// A mouse button went down somewhere on the screen while the control centre was open (wparam x, lparam y).
+const WM_APP_OUTSIDE: u32 = WM_APP + 6;
 const TIMER_SLOW: usize = 1;
 const TIMER_FAST: usize = 2;
 /// One-shot timer: looks again at the window under the island a moment after windows moved.
@@ -940,7 +942,7 @@ impl App {
     /// Cursor moved with the button held: after a few pixels this becomes a drag and the island follows the cursor.
     fn drag_move(&mut self, x: i32, y: i32) -> bool {
         let Some((sx, sy, wx, wy)) = self.press_at else { return false };
-        if matches!(self.mode, Mode::Dash | Mode::Game) {
+        if self.mode == Mode::Game {
             return false;
         }
         if !self.dragging {
@@ -949,6 +951,8 @@ impl App {
                 return true;
             }
             self.dragging = true;
+            // the open control centre moves as it is, the same way the pill does; nothing in it is highlighted meanwhile
+            self.d.hover_hit = None;
             // while it moves it is a plain floating pill: close panels, forget the window under it
             self.player_hover = false;
             self.player_until = None;
@@ -994,6 +998,21 @@ impl App {
         let snap = (32.0 * self.scale) as i32;
         let gap = (8.0 * self.scale) as i32;
         let (hw, hh) = ((fw / 2.0) as i32, (fh / 2.0) as i32);
+        if self.mode == Mode::Dash {
+            // the control centre was dropped: put the pill where the panel stays put when it opens from it,
+            // at its top edge (panel opens downward) or, low on the screen, at its bottom edge (panel opens upward)
+            let (dw, dh) = self.float_size(Mode::Dash);
+            let top = (self.win_y as f32 + py) as i32;
+            let bottom = top + self.cur_h.max(fh) as i32;
+            let half = w.top + (w.bottom - w.top) * 11 / 20;
+            let down = top + hh;
+            cy = if down <= half && top + dh as i32 <= w.bottom { down } else { bottom.min(w.bottom) - hh };
+            // keep the whole panel on the screen
+            let dhw = (dw / 2.0) as i32;
+            if w.right - w.left > dw as i32 + gap * 2 {
+                cx = cx.clamp(w.left + gap + dhw, w.right - gap - dhw);
+            }
+        }
         // soft snapping: to the centre line, to the top, and to the edges of the screen
         let mid = (w.left + w.right) / 2;
         if (cx - mid).abs() < snap {
@@ -1159,6 +1178,7 @@ impl App {
             }
         }
         self.mascot_sync();
+        self.outside_hook_sync();
     }
 
     fn slow_tick(&mut self) {
@@ -1807,6 +1827,10 @@ impl App {
 
     fn on_mouse_leave(&mut self) {
         self.tracking = false;
+        if self.dragging {
+            // the window follows the cursor; a leave reported mid-drag is not the cursor going away
+            return;
+        }
         if self.mode == Mode::Dash || self.mode == Mode::Say {
             self.dash_mouse_leave();
             return;
@@ -2614,6 +2638,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_APP_HEARD => {
             with_app(|a| a.kapi_heard());
+            LRESULT(0)
+        }
+        WM_APP_OUTSIDE => {
+            let (x, y) = (wp.0 as isize as i32, lp.0 as i32);
+            with_app(|a| a.click_outside(x, y));
             LRESULT(0)
         }
         WM_APP_FRAME => {

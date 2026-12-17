@@ -8,7 +8,7 @@ Pil hitam kecil di tengah atas layar, ditemani **Kapi**, maskot chibi yang jadi 
 
 ## Isinya
 
-- **Pulau yang menyesuaikan diri**: menyatu ke bilah tab browser yang dibesarkan, mengecil jadi garis tipis di atas jendela biasa, dan bersembunyi saat layar penuh. Bisa diseret ke mana saja, dan bisa dikembalikan ke tengah atas.
+- **Pulau yang menyesuaikan diri**: menyatu ke bilah tab browser yang dibesarkan, mengecil jadi garis tipis di atas jendela biasa, dan bersembunyi saat layar penuh. Bisa diseret ke mana saja, juga saat pusat kontrol terbuka, dan bisa dikembalikan ke tengah atas.
 - **Musik dan volume**: judul lagu, panel musik dengan gambar album dan progres, roda mouse untuk volume.
 - **Pusat kontrol pengganti taskbar**: aplikasi yang terbuka dan disematkan, Start, cari, notifikasi, info sistem, kalender, dan timer fokus.
 - **Kapi, asisten offline**: menyapa, mengingatkan jadwal, mencatat, membuka file dan aplikasi, dan berkomentar dengan kalimat yang sudah disiapkan.
